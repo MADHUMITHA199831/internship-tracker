@@ -1,0 +1,120 @@
+import { useEffect, useState } from 'react';
+import api from '../../services/api.js';
+import LoadingSpinner from '../../components/LoadingSpinner.jsx';
+import { toastError, getApiErrorMessage } from '../../utils/alerts.js';
+
+const STATUS_COLORS = {
+  present: 'bg-emerald-500/20 text-emerald-300',
+  absent: 'bg-red-500/20 text-red-300',
+  leave: 'bg-amber-500/20 text-amber-300'
+};
+
+const formatDate = (dateVal) => {
+  if (!dateVal) return '-';
+  if (typeof dateVal === 'string') return dateVal.split('T')[0];
+  try {
+    return new Date(dateVal).toISOString().split('T')[0];
+  } catch {
+    return String(dateVal);
+  }
+};
+
+export default function StudentAttendance() {
+  const [internships, setInternships] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [attendance, setAttendance] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api
+      .get('/students/internships')
+      .then(({ data }) => {
+        const active = (data.data || []).filter((i) => ['approved', 'ongoing', 'completed'].includes(i.status));
+        setInternships(active);
+        if (active.length > 0) setSelectedId(active[0].id);
+      })
+      .catch((err) => toastError(getApiErrorMessage(err)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    api
+      .get(`/students/internships/${selectedId}/attendance`)
+      .then(({ data }) => setAttendance(data.data))
+      .catch((err) => toastError(getApiErrorMessage(err)));
+  }, [selectedId]);
+
+  if (loading) return <LoadingSpinner label="Loading attendance..." />;
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold text-slate-100">Attendance</h1>
+
+      {internships.length === 0 ? (
+        <div className="card p-6 text-center text-slate-400">
+          <p>Attendance appears once your internship application is approved by your faculty guide.</p>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <label className="text-sm font-medium text-slate-300">Select Internship:</label>
+            <select className="input-field max-w-md" value={selectedId || ''} onChange={(e) => setSelectedId(Number(e.target.value))}>
+              {internships.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.role_title} — {i.company_name} [{i.status}]
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {attendance && (
+            <div className="card p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-slate-200">Attendance Record & Summary</h3>
+              <div className="flex flex-wrap gap-3 text-sm">
+                {(!attendance.summary || attendance.summary.length === 0) ? (
+                  <p className="text-xs text-slate-500">No attendance marked yet by faculty.</p>
+                ) : (
+                  attendance.summary.map((s) => (
+                    <span key={s.status} className={`badge ${STATUS_COLORS[s.status] || 'bg-surface-700'}`}>
+                      {s.status.toUpperCase()}: {s.count}
+                    </span>
+                  ))
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="table-base">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {attendance.rows && attendance.rows.length > 0 ? (
+                      attendance.rows.map((r) => (
+                        <tr key={r.id}>
+                          <td>{formatDate(r.attendance_date)}</td>
+                          <td>
+                            <span className={`badge ${STATUS_COLORS[r.status] || 'bg-surface-700'}`}>{r.status}</span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={2} className="text-center text-slate-500 py-4">
+                          No attendance records found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
